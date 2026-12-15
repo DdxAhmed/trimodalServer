@@ -11,7 +11,9 @@ Errors always look like:
 { "error": "not_found", "message": "blackbox 9 not found" }
 ```
 
-Status codes: `400` validation, `404` not found, `409` conflict (already recording, wrong source), `503` device not connected.
+Status codes: `401` bad/missing API key, `400` validation, `404` not found, `409` conflict (already recording, wrong source), `503` device not connected.
+
+**Authentication:** if `API_KEY` is set, every `POST` request must send `X-API-Key: <key>`; otherwise it gets `401 { "error": "unauthorized" }`. `GET` endpoints and the WebSocket are open. If `API_KEY` is empty, auth is disabled (the backend logs a warning). The TCP fan-out has no key; it is bound to loopback.
 
 CORS allows the origins in `CORS_ORIGINS` (default: localhost dev ports).
 

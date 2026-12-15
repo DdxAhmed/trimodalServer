@@ -63,6 +63,7 @@
         <button id="btnReset">Reset latch…</button>
       </div>
       <div class="row">
+        <input id="apikey" type="password" placeholder="API key" autocomplete="off" aria-label="API key" style="width:150px">
         <input id="label" value="normal" placeholder="label" aria-label="recording label">
         <button id="btnRecStart">Start recording</button>
         <button id="btnRecStop">Stop</button>
@@ -143,9 +144,15 @@ function addEvent(e, prepend = true) {
   while ($('events').children.length > 100) $('events').lastChild.remove();
 }
 function say(m, bad) { $('msg').textContent = m; $('msg').style.color = bad ? 'var(--bad)' : 'var(--dim)'; }
+$('apikey').value = localStorage.getItem('trimodal_api_key') || '';
+$('apikey').oninput = () => localStorage.setItem('trimodal_api_key', $('apikey').value);
 async function api(method, url, body) {
-  const r = await fetch(url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const headers = {};
+  if (body) headers['content-type'] = 'application/json';
+  if (method !== 'GET' && $('apikey').value) headers['X-API-Key'] = $('apikey').value;
+  const r = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401) throw new Error('401: enter the API key in the field above');
   if (!r.ok) throw new Error(j.message || (j.issues && j.issues.map((i) => i.path + ': ' + i.message).join('; ')) || j.error || r.status);
   return j;
 }

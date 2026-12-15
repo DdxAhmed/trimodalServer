@@ -1,6 +1,7 @@
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
+import { timingSafeEqual } from 'node:crypto';
 import { ZodError } from 'zod';
 import type { AppContext } from '../app';
 import { WsHub } from '../ws/hub';
@@ -10,6 +11,16 @@ export async function buildServer(ctx: AppContext): Promise<FastifyInstance> {
   const app: FastifyInstance = Fastify({ loggerInstance: ctx.log.child({ mod: 'http' }) as FastifyBaseLogger });
 
   await app.register(cors, { origin: ctx.cfg.corsOrigins, methods: ['GET', 'POST', 'OPTIONS'] });
+
+  const key = ctx.cfg.apiKey ? Buffer.from(ctx.cfg.apiKey) : null;
+  if (!key) ctx.log.warn('API_KEY is not set: POST endpoints are UNAUTHENTICATED');
+  app.addHook('onRequest', async (req, reply) => {
+    if (!key || req.method !== 'POST') return;
+    const given = Buffer.from(String(req.headers['x-api-key'] ?? ''));
+    if (given.length !== key.length || !timingSafeEqual(given, key)) {
+      return reply.code(401).send({ error: 'unauthorized', message: 'missing or invalid X-API-Key header' });
+    }
+  });
 
   app.setErrorHandler((err: any, _req, reply) => {
     if (err instanceof ZodError) {

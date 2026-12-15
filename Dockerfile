@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 # Multi-stage, linux/amd64 and linux/arm64 (Jetson). better-sqlite3 and serialport ship
-# prebuilt binaries for node 20 on glibc; the build tools below are only a fallback.
+# prebuilt binaries for node 24 on glibc; the build tools below are only a fallback.
 
-FROM node:20-bookworm-slim AS build
+FROM node:24-bookworm-slim AS build
 WORKDIR /app
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 make g++ \
@@ -13,7 +13,7 @@ COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
-FROM node:20-bookworm-slim AS runtime
+FROM node:24-bookworm-slim AS runtime
 ENV NODE_ENV=production \
     HTTP_HOST=0.0.0.0 \
     HTTP_PORT=3000 \

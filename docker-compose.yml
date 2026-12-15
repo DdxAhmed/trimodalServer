@@ -8,13 +8,16 @@ services:
       - path: .env            # copy .env.example to .env (optional)
         required: false
     environment:
-      # inside the container the serial device is always /dev/ttyUSB0 (see "devices")
+      # must match the device mapped under "devices" below
       SERIAL_PORT: /dev/ttyUSB0
       DB_PATH: /app/data/trimodal.db
       RECORDINGS_DIR: /app/data/recordings
       TCP_FANOUT_HOST: 0.0.0.0
     devices:
       - "/dev/ttyUSB0:/dev/ttyUSB0"
+      # ESP32 boards with a native USB (ACM) port show up as /dev/ttyACM0 instead. Use this line
+      # in place of the one above and set SERIAL_PORT: /dev/ttyACM0:
+      # - "/dev/ttyACM0:/dev/ttyACM0"
     group_add:
       - dialout               # lets the non-root "node" user open the tty
     ports:

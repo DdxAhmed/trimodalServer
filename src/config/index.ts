@@ -25,6 +25,7 @@ const schema = z
     TCP_FANOUT_PORT: z.coerce.number().int().min(0).max(65535).default(7000),
     DB_PATH: z.string().default('./data/trimodal.db'),
     RECORDINGS_DIR: z.string().default('./data/recordings'),
+    API_KEY: z.string().optional(),
     LOG_LEVEL: z.string().default('info'),
   })
   .superRefine((v, ctx) => {
@@ -46,6 +47,7 @@ export interface Config {
   tcpPort: number;
   dbPath: string;
   recordingsDir: string;
+  apiKey?: string;
   logLevel: string;
   rootDir: string;
   publicDir: string;
@@ -89,6 +91,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     tcpPort: v.TCP_FANOUT_PORT,
     dbPath: v.DB_PATH === ':memory:' ? v.DB_PATH : path.resolve(v.DB_PATH),
     recordingsDir: path.resolve(v.RECORDINGS_DIR),
+    apiKey: v.API_KEY?.trim() || undefined,
     logLevel: v.LOG_LEVEL,
     rootDir,
     publicDir: path.join(rootDir, 'public'),

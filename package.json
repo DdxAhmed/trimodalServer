@@ -5,7 +5,7 @@
   "description": "Tri-Modal edge motor-monitoring backend (ESP32 serial -> API/WebSocket/SQLite)",
   "main": "dist/index.js",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",

@@ -1,0 +1,8 @@
+# Test without the ESP32:
+#   docker compose -f docker-compose.yml -f docker-compose.synthetic.yml up -d --build
+services:
+  trimodal:
+    devices: !reset []
+    group_add: !reset []
+    environment:
+      SOURCE: synthetic

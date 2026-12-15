@@ -12,7 +12,7 @@ The backend is the **only** process that opens the serial port. Full endpoint an
 
 ## Quick start (no hardware)
 
-Needs Node.js 20+.
+Needs Node.js 22+ (the Docker image uses Node 24).
 
 ```powershell
 npm install
@@ -36,21 +36,45 @@ Open <http://localhost:3000/>. It is a test page, not the dashboard. Pick a faul
 
 Replay a recorded file instead: `SOURCE=replay` and `REPLAY_FILE=./data/recordings/normal/run_....jsonl` (played at its original timing, looped, commands are refused).
 
-## Jetson Orin Nano (Ubuntu 22.04, ARM64) with Docker
+## Jetson (Docker)
 
+See [Deploy on Jetson](#deploy-on-jetson) below. The container runs as the non-root `node` user (in the `dialout` group), keeps data in `./data`, publishes the TCP fan-out on host `127.0.0.1:7000` only, and restarts with `unless-stopped`.
+
+## Deploy on Jetson
+
+Target: Jetson Orin Nano, Ubuntu 22.04 (JetPack), ARM64. Everything runs in one container; no Node install is needed on the host.
+
+1. **Install Docker + Compose plugin** (JetPack usually has Docker; check `docker compose version`). Let your user run it: `sudo usermod -aG docker $USER`, then log out and in.
+2. **Get the code**: `git clone https://github.com/DdxAhmed/trimodalServer.git && cd trimodalServer`
+3. **Find the ESP32 device**: plug it in and run `ls -l /dev/ttyUSB* /dev/ttyACM*`. CP210x/CH340 boards appear as `/dev/ttyUSB0`; boards with native USB appear as `/dev/ttyACM0`. If it is ACM, swap the commented line in `docker-compose.yml` and set `SERIAL_PORT: /dev/ttyACM0`.
+4. **Configure**:
+   ```bash
+   cp .env.example .env
+   nano .env            # SOURCE=serial, SEND_HEARTBEAT=true, and a long random API_KEY
+   mkdir -p data && sudo chown 1000:1000 data
+   ```
+   Generate a key with `openssl rand -hex 24`. Every `POST` needs it as the `X-API-Key` header (see [docs/API.md](docs/API.md)); the test page has a field for it.
+5. **Build and start** (the first ARM64 build takes a few minutes):
+   ```bash
+   docker compose up -d --build
+   docker compose logs -f trimodal
+   curl http://localhost:3000/api/health
+   curl http://localhost:3000/api/status      # quality.receiving should be true
+   ```
+6. **Open** `http://<jetson-ip>:3000/` from another machine. The AI engine on the Jetson reads the raw stream from `127.0.0.1:7000`.
+7. **Update**: `git pull && docker compose up -d --build`. **Stop**: `docker compose down` (data stays in `./data`).
+
+**Try it without the ESP32** (no device mapping, simulated data):
 ```bash
-git clone <repo> trimodal && cd trimodal
-cp .env.example .env             # SOURCE=serial; SERIAL_PORT is forced to /dev/ttyUSB0 by compose
-mkdir -p data && sudo chown 1000:1000 data
-ls -l /dev/ttyUSB0               # check the device name; edit docker-compose.yml "devices" if different
-docker compose up -d --build
-docker compose logs -f
+docker compose -f docker-compose.yml -f docker-compose.synthetic.yml up -d --build
 ```
+Needs Docker Compose 2.24+ (the override uses `!reset` to drop the device list). Switch back by running the plain `docker compose up -d` again.
 
-- The container runs as the non-root `node` user, added to the `dialout` group to open the tty.
-- Data (SQLite, recordings) lives in `./data`.
-- The TCP fan-out is published on the host as `127.0.0.1:7000` only, so an AI engine running on the Jetson can use `127.0.0.1:7000` unchanged.
-- `restart: unless-stopped` brings it back after a reboot.
+**Troubleshooting**
+- `serial` shows `Opening /dev/ttyUSB0: Permission denied`: the `dialout` group name must exist in the image (it does in Debian) and the device must be group-readable; check `ls -l /dev/ttyUSB0`.
+- `No such file or directory` for the device: the container will not start if the `devices` path is missing; plug the ESP32 in first (or use the synthetic override).
+- Nothing in `./data` / SQLite errors: re-run the `chown 1000:1000 data` step.
+- Another program (serial monitor, `screen`, ModemManager) holding the port: stop it. `sudo systemctl disable --now ModemManager` helps if it grabs the ESP32.
 
 ## Configuration (`.env`)
 
@@ -66,6 +90,7 @@ docker compose logs -f
 | `TCP_FANOUT_HOST` / `TCP_FANOUT_PORT` | `127.0.0.1` / `7000` | |
 | `DB_PATH` | `./data/trimodal.db` | |
 | `RECORDINGS_DIR` | `./data/recordings` | |
+| `API_KEY` | – | required as `X-API-Key` on every POST; empty = auth off (warning logged) |
 | `LOG_LEVEL` | `info` | `debug` shows every bad line |
 
 ## Scripts
@@ -81,7 +106,7 @@ docker compose logs -f
 
 - **Commands** are written to the serial port as the bare character (`H`, `S`, `R`) with no newline. If the firmware waits for a newline, change `write()` in `src/serial/serialSource.ts`.
 - On open the backend sets DTR/RTS low to avoid resetting boards with an auto-reset circuit. Some boards reset anyway when the port opens; a `boot` status event is logged then.
-- **Safety:** CORS is restricted by default because `POST /api/command` can reset the motor latch. There is no authentication; keep the API on a trusted network, or put a proxy with auth in front of it.
+- **Safety:** CORS is restricted by default because `POST /api/command` can reset the motor latch. Set `API_KEY` so every `POST` needs the `X-API-Key` header. `GET` endpoints and the WebSocket are read-only and open, so keep the device on a trusted network.
 - `R` is accepted only via `POST /api/command` with `confirm: true` and `by`. The TCP fan-out rejects it.
 - `telemetry_1s` is purged after 30 days (hourly job). Predictions are kept forever, so size the AI engine's POST rate accordingly (10 Hz is roughly 860k rows per day).
 - The backend does not act on `state: "stop"` predictions by itself. The AI engine decides and sends `S` over TCP.
