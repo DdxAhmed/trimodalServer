@@ -35,7 +35,7 @@ export const mountCollect: PageMount = (root) => {
         <h2 id="lh" class="card-title !mb-0">Recordings</h2>
         <a class="btn btn-primary" href="/api/recordings/export.zip" download>Download dataset ZIP</a>
       </div>
-      <p class="mb-3 text-sm text-muted">This ZIP (one folder per label) is exactly what you upload to the training app.</p>
+      <p class="mb-3 text-sm text-muted">This ZIP (one folder per label, with CSV files) is exactly what you upload to the training app.</p>
       <div id="list" class="overflow-x-auto"></div>
     </section>
   </div>`;

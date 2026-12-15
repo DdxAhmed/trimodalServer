@@ -2,6 +2,7 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import type { FirmwareProfile } from '../profile';
 
 const bool = (def: boolean) =>
   z
@@ -13,7 +14,8 @@ const schema = z
   .object({
     SOURCE: z.enum(['serial', 'replay', 'synthetic']).default('synthetic'),
     SERIAL_PORT: z.string().optional(),
-    BAUD: z.coerce.number().int().positive().default(921600),
+    FIRMWARE_PROFILE: z.enum(['json', 'aug4a']).default('json'),
+    BAUD: z.coerce.number().int().positive().optional(),
     SEND_HEARTBEAT: bool(true),
     REPLAY_FILE: z.string().optional(),
     HTTP_HOST: z.string().default('0.0.0.0'),
@@ -39,6 +41,7 @@ const schema = z
 export interface Config {
   source: 'serial' | 'replay' | 'synthetic';
   serialPort?: string;
+  profile: FirmwareProfile;
   baud: number;
   sendHeartbeat: boolean;
   replayFile?: string;
@@ -86,8 +89,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     source: v.SOURCE,
     serialPort: v.SERIAL_PORT?.trim() || undefined,
-    baud: v.BAUD,
-    sendHeartbeat: v.SEND_HEARTBEAT,
+    profile: v.FIRMWARE_PROFILE,
+    baud: v.BAUD ?? (v.FIRMWARE_PROFILE === 'aug4a' ? 230400 : 921600),
+    // aug4a understands no heartbeat: ignored there
+    sendHeartbeat: v.SEND_HEARTBEAT && v.FIRMWARE_PROFILE === 'json',
     replayFile: v.REPLAY_FILE ? path.resolve(v.REPLAY_FILE) : undefined,
     httpHost: v.HTTP_HOST,
     httpPort: v.HTTP_PORT,

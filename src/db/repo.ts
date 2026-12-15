@@ -51,8 +51,8 @@ export class Repo {
 
   // ---- telemetry_1s
   insertAggregate(a: Aggregate): void {
-    const row: Record<string, number> = { ts: a.ts, n: a.n, lock: a.lock, rsn: a.rsn, vib_rms: a.vib.rms };
-    for (const c of CHANNELS) for (const s of STATS) row[`${c}_${s}`] = a.channels[c][s];
+    const row: Record<string, number | null> = { ts: a.ts, n: a.n, lock: a.lock, rsn: a.rsn, vib_rms: a.vib.rms };
+    for (const c of CHANNELS) for (const s of STATS) row[`${c}_${s}`] = a.channels[c]?.[s] ?? null;
     this.st.insTelemetry.run(row);
   }
 
@@ -84,11 +84,11 @@ export class Repo {
         ? `SELECT MIN(ts) AS ts, SUM(n) AS n, MAX(lock) AS lock, MAX(rsn) AS rsn, ${cols.join(', ')}
            FROM telemetry_1s WHERE ts >= ? AND ts <= ? GROUP BY CAST(ts / ${step * 1000} AS INTEGER) ORDER BY ts LIMIT ${MAX_HISTORY_ROWS + 1}`
         : `SELECT ts, n, lock, rsn, ${cols.join(', ')} FROM telemetry_1s WHERE ts >= ? AND ts <= ? ORDER BY ts LIMIT ${MAX_HISTORY_ROWS + 1}`;
-    const raw = this.db.prepare(sql).all(from, to) as Record<string, number>[];
+    const raw = this.db.prepare(sql).all(from, to) as Record<string, number | null>[];
     const rows = raw.map((r) => {
       const o: Record<string, unknown> = { ts: r.ts, n: r.n, lock: r.lock, rsn: r.rsn };
       for (const c of channels) {
-        o[c] = c === 'vib' ? { rms: r.vib_rms } : Object.fromEntries(STATS.map((s) => [s, r[`${c}_${s}`]]));
+        o[c] = c === 'vib' ? { rms: r.vib_rms } : r[`${c}_mean`] === null ? null : Object.fromEntries(STATS.map((s) => [s, r[`${c}_${s}`]]));
       }
       return o;
     });

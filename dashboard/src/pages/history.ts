@@ -76,8 +76,11 @@ export const mountHistory: PageMount = (root) => {
       return;
     }
     csvBtn.disabled = false;
-    const chans = (data.channels as ChannelKey[]).filter((c) => selected.has(c));
-    out.innerHTML = `<p class="mb-2 text-sm text-muted">${data.count} rows · ${data.step_s > 1 ? `${data.step_s} s buckets` : '1 s resolution'} · ${esc(fmtDateTime(data.from))} → ${esc(fmtDateTime(data.to))}</p>
+    const picked = (data.channels as ChannelKey[]).filter((c) => selected.has(c));
+    // channels the firmware never sent are all-null: say so instead of drawing an empty chart
+    const chans = picked.filter((c) => c === 'vib' || data!.rows.some((r) => r[c as Exclude<ChannelKey, 'vib'>]));
+    const na = picked.filter((c) => !chans.includes(c)).map((c) => channelMeta(c).label);
+    out.innerHTML = `${na.length ? `<p class="mb-2 rounded-lg border border-line bg-card p-3 text-sm text-muted"><strong>n/a</strong> in this range (not sent by the firmware): ${esc(na.join(', '))}</p>` : ''}<p class="mb-2 text-sm text-muted">${data.count} rows · ${data.step_s > 1 ? `${data.step_s} s buckets` : '1 s resolution'} · ${esc(fmtDateTime(data.from))} → ${esc(fmtDateTime(data.to))}</p>
     <div class="flex flex-col gap-3">${chans.map((k) => {
       const m = channelMeta(k);
       return `<section class="card !p-3"><h2 class="card-title !mb-1">${m.label} <span class="normal-case tracking-normal">(${m.unit})</span></h2><div class="h-[190px]"><canvas data-h="${k}" role="img" aria-label="${m.label} history"></canvas></div></section>`;

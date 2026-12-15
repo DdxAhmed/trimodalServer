@@ -1,10 +1,10 @@
 import type { Aggregate, ApiEvent, ConnState, HistoryRow, LiveSample, Prediction, Status } from './types';
 
 /** Compact point kept for the live charts. x is the device clock (ms). */
-export interface LivePoint { t: number; vib: number; amps: number; rpm: number; temp: number; mic: number }
+export interface LivePoint { t: number; vib: number; amps: number; rpm: number; temp: number | null; mic: number | null }
 
 /** 1 Hz point for the tile sparklines: vib is the RMS, the others are means */
-export interface AggPoint { ts: number; vib: number; amps: number; rpm: number; temp: number; mic: number }
+export interface AggPoint { ts: number; vib: number; amps: number; rpm: number; temp: number | null; mic: number | null }
 
 type Handler = () => void;
 export type StoreEvent = 'status' | 'telemetry' | 'agg' | 'event' | 'prediction' | 'conn' | 'loaded';
@@ -85,15 +85,15 @@ class Store {
   }
 
   addAgg(a: Aggregate): void {
-    this.aggs.push({ ts: a.ts, vib: a.vib.rms, amps: a.channels.amps.mean, rpm: a.channels.rpm.mean, temp: a.channels.temp.mean, mic: a.channels.mic.mean });
+    this.aggs.push({ ts: a.ts, vib: a.vib.rms, amps: a.channels.amps?.mean ?? 0, rpm: a.channels.rpm?.mean ?? 0, temp: a.channels.temp?.mean ?? null, mic: a.channels.mic?.mean ?? null });
     if (this.aggs.length > 60) this.aggs.splice(0, this.aggs.length - 60);
     this.emit('agg');
   }
 
   setAggHistory(rows: HistoryRow[]): void {
     this.aggs = rows
-      .filter((r) => r.amps && r.rpm && r.temp && r.mic && r.vib)
-      .map((r) => ({ ts: r.ts, vib: r.vib!.rms, amps: r.amps!.mean, rpm: r.rpm!.mean, temp: r.temp!.mean, mic: r.mic!.mean }))
+      .filter((r) => r.amps && r.rpm && r.vib)
+      .map((r) => ({ ts: r.ts, vib: r.vib!.rms, amps: r.amps!.mean, rpm: r.rpm!.mean, temp: r.temp?.mean ?? null, mic: r.mic?.mean ?? null }))
       .slice(-60);
     this.emit('agg');
   }
@@ -126,6 +126,10 @@ class Store {
   get motor(): { lock: 0 | 1 | null; rsn: number | null } {
     if (this.latest) return { lock: this.latest.lock, rsn: this.latest.rsn };
     return { lock: this.status?.motor.lock ?? null, rsn: this.status?.motor.rsn ?? null };
+  }
+
+  get profile() {
+    return this.status?.profile ?? null;
   }
 
   get receiving(): boolean {

@@ -96,7 +96,10 @@ export async function registerRoutes(app: FastifyInstance, ctx: AppContext): Pro
   app.post('/api/command', async (req, reply) => {
     const body = commandBody.parse(req.body);
     const r = await ctx.commands.send(body.cmd, { via: 'api', by: body.by ?? 'api' });
-    if (!r.ok) return reply.code(r.error?.includes('does not accept') ? 409 : 503).send({ ok: false, error: r.error });
+    if (!r.ok) {
+      const message = r.error === 'not_supported_by_firmware' ? `Firmware profile '${ctx.cfg.profile}' accepts no commands from the Jetson` : undefined;
+      return reply.code(r.status ?? 503).send({ ok: false, error: r.error, message });
+    }
     return { ok: true, cmd: body.cmd };
   });
 
@@ -129,6 +132,7 @@ export async function registerRoutes(app: FastifyInstance, ctx: AppContext): Pro
   app.post('/api/sim/fault', async (req) => {
     const { type } = faultBody.parse(req.body);
     if (!(ctx.source instanceof SyntheticSource)) throw httpError(409, 'not_synthetic', `SOURCE is '${ctx.source.kind}', not 'synthetic'`);
+    if (!ctx.source.supportsFault(type)) throw httpError(409, 'not_supported_by_firmware', `fault '${type}' needs a channel the '${ctx.cfg.profile}' profile does not have`);
     ctx.source.injectFault(type);
     return { ok: true, type, duration_ms: 5000 };
   });

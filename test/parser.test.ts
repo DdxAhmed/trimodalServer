@@ -16,10 +16,15 @@ describe('parseLine', () => {
     expect(parseLine('  ' + good + '\r').kind).toBe('telemetry');
   });
 
-  it('defaults lock/rsn to 0 (recorded files drop them)', () => {
+  it('missing lock/rsn are null (unknown), not 0', () => {
     const p = parseLine('{"time_ms":1,"acc_x":0,"acc_y":0,"acc_z":9.8,"mic":1,"amps":1,"rpm":1,"temp":1}');
     expect(p.kind).toBe('telemetry');
-    if (p.kind === 'telemetry') expect([p.sample.lock, p.sample.rsn]).toEqual([0, 0]);
+    if (p.kind === 'telemetry') expect([p.sample.lock, p.sample.rsn]).toEqual([null, null]);
+  });
+
+  it('missing mic/temp are null', () => {
+    const p = parseLine('{"time_ms":1,"acc_x":0,"acc_y":0,"acc_z":9.8,"amps":1,"rpm":1}');
+    expect(p.kind === 'telemetry' && [p.sample.mic, p.sample.temp]).toEqual([null, null]);
   });
 
   it('keeps lock and reason on a trip line', () => {
@@ -69,7 +74,7 @@ describe('older firmware format', () => {
   });
 
   it('uses the calibration passed in', () => {
-    const p = parseLine(old.replace('2494', '2700'), { acsZeroAdc: 2500, acsVPerA: 0.1 });
+    const p = parseLine(old.replace('2494', '2700'), { acsZeroAdc: 2500, acsVPerA: 0.1, profile: 'json' });
     expect(p.kind === 'telemetry' && p.sample.amps).toBeCloseTo((200 * 3.3) / 4095 / 0.1, 3);
   });
 
@@ -93,5 +98,49 @@ describe('older firmware format', () => {
   it('leaves the current format unchanged (no hall/ir/amps_adc keys)', () => {
     const p = parseLine('{"time_ms":1,"acc_x":0,"acc_y":0,"acc_z":9.8,"mic":1,"amps":2.31,"rpm":1,"temp":31.2,"lock":0,"rsn":0}');
     expect(p.kind === 'telemetry' && Object.keys(p.sample).sort()).toEqual(['acc_x', 'acc_y', 'acc_z', 'amps', 'lock', 'mic', 'rpm', 'rsn', 'temp', 'time_ms']);
+  });
+});
+
+describe('aug4a CSV profile', () => {
+  const opts = { acsZeroAdc: 2600, acsVPerA: 0.04, profile: 'aug4a' as const };
+  const csv = '123456,0.0123,-0.0056,1.0012,1535,0.123,0';
+
+  it('parses the CSV line and converts g to m/s^2', () => {
+    const p = parseLine(csv, opts);
+    expect(p.kind).toBe('telemetry');
+    if (p.kind !== 'telemetry') return;
+    expect(p.sample.time_ms).toBe(123456);
+    expect(p.sample.acc_x).toBeCloseTo(0.0123 * 9.80665, 9);
+    expect(p.sample.acc_z).toBeCloseTo(1.0012 * 9.80665, 9);
+    expect(p.sample).toMatchObject({ hall: 1535, amps: 0.123, rpm: 0, mic: null, temp: null, lock: null, rsn: null });
+  });
+
+  it('1 g at rest gives ~0 vibration after the conversion', () => {
+    const p = parseLine('1,0,0,1,1500,0,0', opts);
+    expect(p.kind === 'telemetry' && Math.hypot(p.sample.acc_x, p.sample.acc_y, p.sample.acc_z) - 9.81).toBeCloseTo(-0.00335, 4);
+  });
+
+  it('still parses JSON status lines', () => {
+    expect(parseLine('{"status":"boot","message":"System ready"}', opts)).toEqual({ kind: 'status', status: 'boot', message: 'System ready' });
+  });
+
+  it.each([
+    ['too few fields', '1,2,3,4,5,6'],
+    ['too many fields', '1,2,3,4,5,6,7,8'],
+    ['header', 'time_ms,acc_x,acc_y,acc_z,hall,amps,rpm'],
+    ['non numeric', '1,2,3,4,5,six,7'],
+    ['empty field', '1,2,,4,5,6,7'],
+    ['nan', '1,nan,3,4,5,6,7'],
+    ['garbage', 'ets Jun  8 2016'],
+  ])('flags %s as bad', (_n, line) => {
+    expect(parseLine(line, opts).kind).toBe('bad');
+  });
+
+  it('the json profile rejects CSV', () => {
+    expect(parseLine(csv).kind).toBe('bad');
+  });
+
+  it('accepts scientific notation and CRLF', () => {
+    expect(parseLine('5,1e-3,0,1,1500,0.5,0\r', opts).kind).toBe('telemetry');
   });
 });

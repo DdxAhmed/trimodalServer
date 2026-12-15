@@ -13,6 +13,7 @@ export interface MotorState {
 }
 
 export const PRED_FRESH_MS = 10_000;
+export const RELAY_UNKNOWN = 'Relay state: unknown (firmware does not report it)';
 
 export function predictionAgeMs(): number | null {
   const p = store.prediction;
@@ -38,11 +39,16 @@ export function motorState(): MotorState {
     return {
       kind: 'warning',
       title: stop ? 'WARNING: AI recommends stop' : 'WARNING',
-      detail: `${p.label || 'anomaly'} (risk ${p.score.toFixed(2)})`,
+      detail: `${p.label || 'anomaly'} (risk ${p.score.toFixed(2)})${m.lock === null ? ' · ' + RELAY_UNKNOWN : ''}`,
       text: stop ? 'text-crit' : 'text-warn',
       border: stop ? 'border-crit' : 'border-warn',
       bg: stop ? 'bg-crit/15' : 'bg-warn/15',
     };
+  }
+  if (m.lock === null) {
+    // the firmware does not report the relay: show what we can see (speed) and say what we cannot
+    const turning = (store.latest?.rpm ?? 0) > 0;
+    return { kind: 'running', title: turning ? 'RUNNING' : 'IDLE', detail: RELAY_UNKNOWN, text: turning ? 'text-ok' : 'text-muted', border: turning ? 'border-ok' : 'border-line', bg: turning ? 'bg-ok/10' : 'bg-bg' };
   }
   return { kind: 'running', title: 'RUNNING', detail: 'All channels receiving, no alerts', text: 'text-ok', border: 'border-ok', bg: 'bg-ok/10' };
 }

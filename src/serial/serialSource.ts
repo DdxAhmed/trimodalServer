@@ -2,6 +2,7 @@ import { ReadlineParser } from '@serialport/parser-readline';
 import type { Logger } from 'pino';
 import { SerialPort } from 'serialport';
 import { Source, type SourceInfo } from '../sources/base';
+import { StreamStarter } from './streamStarter';
 
 export async function listPorts() {
   const ports = await SerialPort.list();
@@ -29,22 +30,28 @@ export class SerialSource extends Source {
   private backoff = MIN_BACKOFF;
   private attempts = 0;
   private lastError: string | null = null;
+  private readonly starter: StreamStarter | null;
 
+  /** startStreaming: aug4a firmware, which needs 'S' to begin and accepts no other command */
   constructor(
     private readonly path: string | undefined,
     private readonly baud: number,
     private readonly log: Logger,
+    private readonly startStreaming = false,
   ) {
     super();
+    this.starter = startStreaming ? new StreamStarter((c) => this.writeRaw(c), log) : null;
   }
 
   start(): void {
     this.stopped = false;
+    this.starter?.start();
     this.open();
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
+    this.starter?.stop();
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     const p = this.port;
@@ -64,7 +71,10 @@ export class SerialSource extends Source {
     this.port = port;
     const parser = port.pipe(new ReadlineParser({ delimiter: '\n' }));
     parser.on('data', (line: string) => {
-      if (this.port === port) this.emit('line', line.replace(/\r$/, ''));
+      if (this.port !== port) return;
+      const l = line.replace(/\r$/, '');
+      this.starter?.onLine(l);
+      this.emit('line', l);
     });
     port.on('error', (err) => {
       if (this.port === port) this.log.warn({ err: err.message }, 'serial error');
@@ -106,9 +116,17 @@ export class SerialSource extends Source {
     if (this.connected === c) return;
     this.connected = c;
     this.emit('state', c, detail);
+    if (c) this.starter?.onConnected();
+    else this.starter?.onDisconnected();
   }
 
+  /** public command path (stop/reset/heartbeat): disabled for firmware that has no such commands */
   write(cmd: string): Promise<boolean> {
+    if (this.startStreaming) return Promise.resolve(false);
+    return this.writeRaw(cmd);
+  }
+
+  private writeRaw(cmd: string): Promise<boolean> {
     const p = this.port;
     if (!p || !p.isOpen) return Promise.resolve(false);
     return new Promise((resolve) => {
@@ -125,7 +143,8 @@ export class SerialSource extends Source {
     return {
       kind: 'serial',
       connected: this.connected,
-      accepts_commands: true,
+      accepts_commands: !this.startStreaming,
+      profile: this.startStreaming ? 'aug4a' : 'json',
       port: this.path ?? null,
       baud: this.baud,
       reconnect_attempts: this.attempts,

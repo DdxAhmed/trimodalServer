@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import type { Logger } from 'pino';
+import type { FirmwareProfile } from '../profile';
 import { Source, type SourceInfo } from './base';
 
 interface Entry {
@@ -21,6 +22,7 @@ export class ReplaySource extends Source {
   constructor(
     private readonly file: string,
     private readonly log: Logger,
+    private readonly profile: FirmwareProfile = 'json',
   ) {
     super();
   }
@@ -30,12 +32,18 @@ export class ReplaySource extends Source {
     this.entries = [];
     for (const raw of text.split(/\r?\n/)) {
       if (!raw.trim()) continue;
+      if (this.profile === 'aug4a' && /^time_ms\b/.test(raw)) continue; // CSV header of a recording
       let t: number | null = null;
-      try {
-        const o = JSON.parse(raw);
-        if (typeof o?.time_ms === 'number') t = o.time_ms;
-      } catch {
-        /* bad lines are replayed as-is, like the real device would send them */
+      if (this.profile === 'aug4a' && !raw.startsWith('{')) {
+        const first = Number(raw.split(',', 1)[0]);
+        if (Number.isFinite(first)) t = first;
+      } else {
+        try {
+          const o = JSON.parse(raw);
+          if (typeof o?.time_ms === 'number') t = o.time_ms;
+        } catch {
+          /* bad lines are replayed as-is, like the real device would send them */
+        }
       }
       this.entries.push({ t, raw });
     }
@@ -59,7 +67,7 @@ export class ReplaySource extends Source {
   }
 
   info(): SourceInfo {
-    return { kind: 'replay', connected: this.running, accepts_commands: false, file: this.file, lines: this.entries.length, loops: this.loops };
+    return { kind: 'replay', connected: this.running, accepts_commands: false, profile: this.profile, file: this.file, lines: this.entries.length, loops: this.loops };
   }
 
   private beginLoop(): void {

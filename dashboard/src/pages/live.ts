@@ -24,7 +24,7 @@ export const mountLive: PageMount = (root) => {
   <div class="flex flex-col gap-3" id="charts">
     ${KEYS.map((k) => {
       const m = channelMeta(k);
-      return `<section class="card !p-3"><div class="mb-1 flex items-baseline justify-between"><h2 class="card-title !mb-0">${m.label} <span class="normal-case tracking-normal">(${m.unit})</span></h2><span class="num text-lg" data-now="${k}">–</span></div><div class="h-[150px] md:h-[170px]"><canvas data-c="${k}" aria-label="${m.label} live chart" role="img"></canvas></div></section>`;
+      return `<section class="card !p-3"><div class="mb-1 flex items-baseline justify-between"><h2 class="card-title !mb-0">${m.label} <span class="normal-case tracking-normal">(${m.unit})</span></h2><span class="num text-lg" data-now="${k}">–</span></div><div class="hidden h-[150px] items-center justify-center rounded-lg border border-dashed border-line text-sm text-muted md:h-[170px]" data-na="${k}">n/a: this firmware does not send ${m.label.toLowerCase()}</div><div class="h-[150px] md:h-[170px]" data-box="${k}"><canvas data-c="${k}" aria-label="${m.label} live chart" role="img"></canvas></div></section>`;
     }).join('')}
   </div>`;
 
@@ -66,7 +66,15 @@ export const mountLive: PageMount = (root) => {
     const view = pts.slice(start);
     for (const k of KEYS) {
       const c = charts.get(k)!;
-      c.data.datasets[0].data = view.map((p: LivePoint) => ({ x: p.t, y: p[k] }));
+      const na = last[k] === null;
+      $(root, `[data-na="${k}"]`).classList.toggle('hidden', !na);
+      $(root, `[data-na="${k}"]`).classList.toggle('flex', na);
+      $(root, `[data-box="${k}"]`).classList.toggle('hidden', na);
+      if (na) {
+        $(root, `[data-now="${k}"]`).textContent = 'n/a';
+        continue;
+      }
+      c.data.datasets[0].data = view.flatMap((p: LivePoint) => (p[k] === null ? [] : [{ x: p.t, y: p[k] as number }]));
       c.options.scales!.x!.min = from;
       c.options.scales!.x!.max = xMax;
       c.update('none');

@@ -75,6 +75,8 @@ export interface QualitySnapshot {
   receiving: boolean;
   last_line_at: number | null;
   last_sample_at: number | null;
+  /** nominal rate of the firmware profile (aug4a: 500), null when the profile has none */
+  expected_rate_hz: number | null;
   /** real device rate, from the median time_ms delta */
   sample_rate_hz: number | null;
   /** samples actually received per second of device time (lower than sample_rate_hz when dropping) */
@@ -91,6 +93,7 @@ export interface QualitySnapshot {
 
 export class DataQuality {
   readonly detector = new GapDetector();
+  constructor(private readonly expectedRateHz: number | null = null) {}
   connected = false;
   linesTotal = 0;
   samplesTotal = 0;
@@ -150,6 +153,7 @@ export class DataQuality {
       receiving: this.lastLineAt !== null && now - this.lastLineAt < 2000,
       last_line_at: this.lastLineAt,
       last_sample_at: this.lastSampleAt,
+      expected_rate_hz: this.expectedRateHz,
       sample_rate_hz: exp ? round(1000 / exp) : null,
       effective_rate_hz: round(eff),
       expected_period_ms: exp ? round(exp, 3) : null,

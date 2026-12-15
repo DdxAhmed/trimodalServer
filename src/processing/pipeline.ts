@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import type { Logger } from 'pino';
 import type { Repo } from '../db/repo';
 import { DEFAULT_PARSE_OPTIONS, parseLine, type ParseOptions } from '../parser';
+import { profileInfo } from '../profile';
 import type { EventRow, EventType, PredictionRow, PredictionState, Sample, Severity, StoredSample } from '../types';
 import { computeAggregate, GRAVITY, type Aggregate } from './aggregate';
 import { DataQuality } from './quality';
@@ -15,7 +16,7 @@ import { BlackboxGrouper, TripDetector, type BlackboxGroup } from './trips';
  */
 export class Pipeline extends EventEmitter {
   readonly ring = new RingBuffer(60_000);
-  readonly quality = new DataQuality();
+  readonly quality: DataQuality;
   private readonly trips = new TripDetector();
   private readonly bb = new BlackboxGrouper(300);
   private seq = 0;
@@ -33,6 +34,7 @@ export class Pipeline extends EventEmitter {
     private readonly parseOpts: ParseOptions = DEFAULT_PARSE_OPTIONS,
   ) {
     super();
+    this.quality = new DataQuality(profileInfo(parseOpts.profile).expected_rate_hz);
     this.latestPred = repo.latestPrediction();
   }
 
@@ -106,13 +108,14 @@ export class Pipeline extends EventEmitter {
     };
     this.ring.push(stored);
 
-    const tr = this.trips.push(sample.lock);
+    // lock is null when the firmware does not report the relay: no trip/reset detection then
+    const tr = sample.lock === null ? null : this.trips.push(sample.lock);
     if (tr === 'trip') {
       const ev = this.addEvent({
         type: 'trip',
         severity: 'critical',
-        message: `Motor trip: ${reasonText(sample.rsn)}`,
-        data: { rsn: sample.rsn, reason: reasonText(sample.rsn), sample },
+        message: `Motor trip: ${reasonText(sample.rsn ?? 0)}`,
+        data: { rsn: sample.rsn, reason: reasonText(sample.rsn ?? 0), sample },
       });
       this.lastTrip = { eventId: ev.id, at: rx };
     } else if (tr === 'reset') {

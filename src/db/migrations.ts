@@ -58,4 +58,20 @@ CREATE TABLE recordings (
 );
 `,
   },
+  {
+    // lock / rsn become nullable (aug4a firmware does not report the relay). SQLite cannot drop NOT NULL, so rebuild.
+    id: 2,
+    sql: `
+CREATE TABLE telemetry_1s_new (
+  ts INTEGER PRIMARY KEY,
+  n INTEGER NOT NULL,
+  lock INTEGER,
+  rsn INTEGER,
+  ${telemetryCols}
+);
+INSERT INTO telemetry_1s_new SELECT * FROM telemetry_1s;
+DROP TABLE telemetry_1s;
+ALTER TABLE telemetry_1s_new RENAME TO telemetry_1s;
+`,
+  },
 ];

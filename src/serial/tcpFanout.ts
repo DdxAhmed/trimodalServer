@@ -18,6 +18,8 @@ export class TcpFanout {
     private readonly port: number,
     private readonly onCommand: (cmd: Cmd, client: string) => void,
     private readonly log: Logger,
+    /** first line sent to every new client (e.g. the CSV header), without the newline */
+    private readonly greeting?: string,
   ) {}
 
   get clientCount(): number {
@@ -61,6 +63,7 @@ export class TcpFanout {
     const who = `${sock.remoteAddress}:${sock.remotePort}`;
     this.clients.add(sock);
     sock.setNoDelay(true);
+    if (this.greeting) sock.write(this.greeting + '\n');
     this.log.info({ client: who }, 'tcp client connected');
     let buf = '';
     sock.setEncoding('utf8');

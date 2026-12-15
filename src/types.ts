@@ -3,14 +3,17 @@ export interface Sample {
   acc_x: number;
   acc_y: number;
   acc_z: number;
-  mic: number;
+  /** null = the firmware does not send it */
+  mic: number | null;
   amps: number;
   rpm: number;
-  temp: number;
-  lock: 0 | 1;
-  rsn: number;
-  /** older firmware only; informational, never used in trip logic */
+  temp: number | null;
+  /** null = relay state unknown (firmware does not report it) */
+  lock: 0 | 1 | null;
+  rsn: number | null;
+  /** hall sensor (older firmware, aug4a) */
   hall?: number;
+  /** older firmware only; informational, never used in trip logic */
   ir?: number;
   /** raw ADC reading when `amps` was derived from it */
   amps_adc?: number;

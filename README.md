@@ -102,7 +102,8 @@ Needs Docker Compose 2.24+ (the override uses `!reset` to drop the device list).
 |---|---|---|
 | `SOURCE` | `synthetic` | `serial`, `replay`, `synthetic` |
 | `SERIAL_PORT` | – | `COM5` / `/dev/ttyUSB0` |
-| `BAUD` | `921600` | |
+| `FIRMWARE_PROFILE` | `json` | `json` or `aug4a` (see below) |
+| `BAUD` | `921600` / `230400` | default depends on the profile |
 | `SEND_HEARTBEAT` | `true` | send `H` every 1 s |
 | `REPLAY_FILE` | – | required for `SOURCE=replay` |
 | `HTTP_HOST` / `HTTP_PORT` | `0.0.0.0` / `3000` | |
@@ -124,10 +125,30 @@ Needs Docker Compose 2.24+ (the override uses `!reset` to drop the device list).
 | `npm test` | vitest unit + pipeline tests |
 | `npm run typecheck` | tsc |
 
+## Firmware profiles
+
+| | `json` (default) | `aug4a` (team sketch) |
+|---|---|---|
+| Line format | JSON per line (current, or older with `amps_adc`) | CSV, no header: `time_ms,acc_x,acc_y,acc_z,hall,amps,rpm` |
+| Baud | 921600 | 230400 |
+| Rate | ~200 Hz | ~500 Hz |
+| Acceleration | m/s² | **g**, converted to m/s² (× 9.80665) in the backend |
+| Streaming | always | **only after the Jetson sends `S`** |
+| Commands | `H` heartbeat, `S` stop, `R` reset | **none**. `S` there means *start streaming* |
+| mic / temp / lock / rsn | sent | not sent: `null` everywhere, shown as n/a |
+
+`FIRMWARE_PROFILE=aug4a` changes this:
+- **Start of streaming:** the backend sends `S` once after the port opens, again after every `{"status":"boot"}` line, and again when no data line has arrived for 3 s. `time_ms` going backwards (a restart) is counted as a device reset, not a gap.
+- **Commands are off:** `POST /api/command` returns `409 not_supported_by_firmware`, `SEND_HEARTBEAT` is ignored, and the TCP fan-out never forwards anything to the ESP32. The dashboard hides Emergency stop and Reset and says so. **The relay protection runs inside the ESP32**; the Jetson cannot stop the motor with this firmware.
+- **No relay info:** no trip or reset events are created from the stream (there is no `lock`). The dashboard shows "Relay state: unknown (firmware does not report it)".
+- **TCP fan-out:** the first line every client receives is the header `time_ms,acc_x,acc_y,acc_z,hall,amps,rpm`, then the raw CSV lines unchanged (acceleration in g).
+- **Recordings** are CSV (`<label>/run_*.csv`) with that same header, plus `mic,temp` columns when the firmware sends them (the `json` profile). Acceleration is written in the firmware's own unit (g for aug4a), so training data matches what the AI engine reads from the fan-out. The ZIP export contains only `.csv` files; older `.jsonl` runs stay on disk but are not exported.
+- **Testing without the board:** `SOURCE=synthetic FIRMWARE_PROFILE=aug4a npm run dev` emulates the sketch (silent until it gets `S`).
+
 ## Notes and assumptions
 
 - **Older firmware** (e.g. 460800 baud, ~100 lines/s) is accepted next to the current format: `temperature` is read as `temp`, and when `amps` is missing it is computed from `amps_adc` with `ACS_ZERO_ADC` / `ACS_V_PER_A`. Set `BAUD=460800` for it. With the default calibration, an idle motor reading `amps_adc` ≈ 2494 gives about -2.1 A: measure the real zero with the motor off and set `ACS_ZERO_ADC`. `hall` and `ir` are passed through but never used for trip logic.
-- **Recordings** hold the normalized sample: `time_ms, acc_x, acc_y, acc_z, mic, amps, rpm, temp` plus `hall` when the firmware sends it. No `lock`, `rsn`, `ir`, `amps_adc`, and never the raw line.
+- **Recordings** (json profile) are CSV: `time_ms, acc_x, acc_y, acc_z, [hall,] amps, rpm, [mic, temp]` (columns for what the firmware sends), normalized, never the raw line, and never `lock`, `rsn`, `ir` or `amps_adc`.
 - **Commands** are written to the serial port as the bare character (`H`, `S`, `R`) with no newline. If the firmware waits for a newline, change `write()` in `src/serial/serialSource.ts`.
 - On open the backend sets DTR/RTS low to avoid resetting boards with an auto-reset circuit. Some boards reset anyway when the port opens; a `boot` status event is logged then.
 - **Safety:** CORS is restricted by default because `POST /api/command` can reset the motor latch. Set `API_KEY` so every `POST` needs the `X-API-Key` header. `GET` endpoints and the WebSocket are read-only and open, so keep the device on a trusted network.

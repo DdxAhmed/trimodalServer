@@ -3,7 +3,7 @@ import { colorFor } from '../charts';
 import { gaugeSvg } from '../ui/gauge';
 import { drawSparkline } from '../ui/sparkline';
 import { sevBadge, typeBadge, empty } from '../ui/badges';
-import { motorState, predictionAgeMs, predictionFresh } from '../state';
+import { motorState, predictionAgeMs, predictionFresh, RELAY_UNKNOWN } from '../state';
 import { store } from '../store';
 import type { ChannelKey } from '../types';
 import { $, esc, fmt, fmtAge, fmtTime } from '../util';
@@ -46,7 +46,8 @@ export const mountOverview: PageMount = (root) => {
       badge.className = `rounded-xl border-2 px-4 py-3 ${ms.border} ${ms.bg}`;
       $(card, '[data-title]').className = `font-heading text-2xl font-bold md:text-3xl ${ms.text} ${ms.kind === 'tripped' ? 'pulse' : ''}`;
       $(card, '[data-title]').textContent = ms.title;
-      $(card, '[data-detail]').textContent = ms.detail;
+      $(card, '[data-detail]').textContent = ms.detail === RELAY_UNKNOWN ? '' : ms.detail.replace(` · ${RELAY_UNKNOWN}`, '');
+      $(card, '[data-relay]').classList.toggle('hidden', store.motor.lock !== null);
 
       // AI risk gauge
       const p = store.prediction;
@@ -64,11 +65,15 @@ export const mountOverview: PageMount = (root) => {
       const last = store.aggs[store.aggs.length - 1];
       for (const t of TILES) {
         const v = last ? last[t.key] : t.key === 'vib' ? store.latest?.vib : store.latest?.[t.key];
-        $(card, `[data-val="${t.key}"]`).textContent = store.receiving && v !== undefined ? fmt(v, t.digits) : '–';
+        const el = $(card, `[data-val="${t.key}"]`);
+        // null = this firmware never sends the channel
+        el.textContent = v === null ? 'n/a' : store.receiving && v !== undefined ? fmt(v, t.digits) : '–';
+        el.classList.toggle('text-muted', v === null);
+        $(card, `[data-unit="${t.key}"]`).classList.toggle('hidden', v === null);
       }
       if (last && last.ts !== lastAggTs) {
         lastAggTs = last.ts;
-        for (const t of TILES) drawSparkline($(card, `[data-spark="${t.key}"]`) as HTMLCanvasElement, store.aggs.map((a) => a[t.key]), colorFor(t.key));
+        for (const t of TILES) drawSparkline($(card, `[data-spark="${t.key}"]`) as HTMLCanvasElement, store.aggs.flatMap((a) => (a[t.key] === null ? [] : [a[t.key] as number])), colorFor(t.key));
       }
     }
     renderQuality();
@@ -83,14 +88,19 @@ export const mountOverview: PageMount = (root) => {
     const ageMs = ql.last_line_at !== null ? s.time - ql.last_line_at + (Date.now() - store.statusAt) : null;
     const src = s.source;
     const where = src.kind === 'serial' ? `serial ${s.serial?.port ?? '?'} @ ${s.serial?.baud}` : src.kind === 'replay' ? `replay ${String(src.file ?? '').split(/[\\/]/).pop()}` : 'synthetic generator';
+    const prof = s.profile;
     const row = (k: string, v: string, cls = '') => `<div class="flex justify-between gap-3 border-b border-line/60 py-1.5 last:border-0"><dt class="text-muted">${k}</dt><dd class="num text-right ${cls}">${v}</dd></div>`;
     q.innerHTML = `<dl class="text-sm">
       ${row('Data', ql.receiving ? 'receiving' : 'NO DATA', ql.receiving ? 'text-ok' : 'text-warn')}
+      ${row('Firmware profile', esc(prof.name) + (prof.commands_supported ? '' : ' (no commands)'))}
+      ${prof.relay_reported ? '' : row('Relay state', 'unknown', 'text-warn')}
       ${row('Source', esc(where) + (src.connected ? '' : ' (disconnected)'), src.connected ? '' : 'text-warn')}
+      ${ql.expected_rate_hz !== null ? row('Expected rate', `${ql.expected_rate_hz} Hz`) : ''}
       ${row('Sample rate', ql.sample_rate_hz !== null ? `${ql.sample_rate_hz} Hz` : '–')}
-      ${row('Effective rate', ql.effective_rate_hz !== null ? `${ql.effective_rate_hz} Hz` : '–', ql.effective_rate_hz !== null && ql.sample_rate_hz !== null && ql.effective_rate_hz < ql.sample_rate_hz * 0.97 ? 'text-warn' : '')}
+      ${row('Effective rate', ql.effective_rate_hz !== null ? `${ql.effective_rate_hz} Hz` : '–', ql.effective_rate_hz !== null && (ql.expected_rate_hz ?? ql.sample_rate_hz ?? 0) * 0.97 > ql.effective_rate_hz ? 'text-warn' : '')}
       ${row('Gaps (dropped samples)', `${ql.gaps} (${ql.samples_dropped})`, ql.gaps ? 'text-warn' : '')}
       ${row('Bad lines', String(ql.bad_lines), ql.bad_lines ? 'text-warn' : '')}
+      ${row('Device resets', String(ql.device_resets))}
       ${row('Last line', ageMs === null ? '–' : fmtAge(ageMs))}
       ${s.serial?.last_error ? row('Serial error', esc(s.serial.last_error), 'text-crit') : ''}
     </dl>`;
@@ -123,6 +133,7 @@ function motorCard(id: string): string {
       <div data-badge class="flex flex-col justify-center rounded-xl border-2 px-4 py-3">
         <div data-title class="font-heading text-2xl font-bold"></div>
         <div data-detail class="mt-1 text-sm text-muted"></div>
+        <div data-relay class="mt-2 hidden text-sm font-medium text-warn">${RELAY_UNKNOWN}</div>
       </div>
       <div class="flex items-center gap-4 rounded-xl border border-line bg-bg px-4 py-3">
         <div class="w-44 shrink-0 sm:w-52" data-gauge></div>
@@ -136,7 +147,7 @@ function motorCard(id: string): string {
     <div class="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
       ${TILES.map((t) => `<div class="rounded-xl border border-line bg-bg p-3">
         <div class="text-xs text-muted">${t.label}</div>
-        <div class="mt-1 flex items-baseline gap-1.5"><span data-val="${t.key}" class="num text-2xl font-medium">–</span><span class="text-xs text-muted">${t.unit}</span></div>
+        <div class="mt-1 flex items-baseline gap-1.5"><span data-val="${t.key}" class="num text-2xl font-medium">–</span><span data-unit="${t.key}" class="text-xs text-muted">${t.unit}</span></div>
         <canvas data-spark="${t.key}" class="mt-2 h-10 w-full" aria-label="${t.label}, last 60 seconds" role="img"></canvas>
       </div>`).join('')}
     </div>

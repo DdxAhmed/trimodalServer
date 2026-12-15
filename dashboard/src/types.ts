@@ -13,18 +13,30 @@ export interface LiveSample {
   acc_y: number;
   acc_z: number;
   vib: number;
-  mic: number;
+  /** null = the firmware does not send this channel */
+  mic: number | null;
   amps: number;
   rpm: number;
-  temp: number;
-  lock: 0 | 1;
-  rsn: number;
+  temp: number | null;
+  /** null = relay state unknown (firmware does not report it) */
+  lock: 0 | 1 | null;
+  rsn: number | null;
   hall?: number;
   ir?: number;
   amps_adc?: number;
 }
 
+export interface Profile {
+  name: 'json' | 'aug4a';
+  expected_rate_hz: number | null;
+  commands_supported: boolean;
+  relay_reported: boolean;
+  missing_channels: string[];
+  acc_unit: 'm/s^2' | 'g';
+}
+
 export interface Quality {
+  expected_rate_hz: number | null;
   connected: boolean;
   receiving: boolean;
   last_line_at: number | null;
@@ -61,6 +73,7 @@ export interface Status {
   uptime_s: number;
   version: string;
   source: SourceInfo;
+  profile: Profile;
   serial: { port: string | null; baud: number; connected: boolean; last_error: string | null; reconnect_attempts: number } | null;
   quality: Quality;
   motor: { lock: 0 | 1 | null; rsn: number | null; reason: string | null; age_ms: number | null };
@@ -74,18 +87,18 @@ export interface ChannelStats { mean: number; min: number; max: number; rms: num
 export interface Aggregate {
   ts: number;
   n: number;
-  lock: 0 | 1;
-  rsn: number;
-  channels: Record<Exclude<ChannelKey, 'vib'>, ChannelStats>;
+  lock: 0 | 1 | null;
+  rsn: number | null;
+  channels: Record<Exclude<ChannelKey, 'vib'>, ChannelStats | null>;
   vib: { rms: number };
 }
 
 export type HistoryRow = {
   ts: number;
   n: number;
-  lock: number;
-  rsn: number;
-} & Partial<Record<Exclude<ChannelKey, 'vib'>, ChannelStats>> & { vib?: { rms: number } };
+  lock: number | null;
+  rsn: number | null;
+} & Partial<Record<Exclude<ChannelKey, 'vib'>, ChannelStats | null>> & { vib?: { rms: number } };
 
 export interface HistoryResponse {
   from: number;

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { G_TO_MS2, type FirmwareProfile } from '../profile';
 import type { ParsedLine, Sample } from '../types';
 
 const MAX_LINE = 2048;
@@ -8,8 +9,10 @@ export interface ParseOptions {
   acsZeroAdc: number;
   /** sensor sensitivity in volts per ampere */
   acsVPerA: number;
+  /** wire format: JSON lines (default) or aug4a CSV */
+  profile: FirmwareProfile;
 }
-export const DEFAULT_PARSE_OPTIONS: ParseOptions = { acsZeroAdc: 2600, acsVPerA: 0.04 };
+export const DEFAULT_PARSE_OPTIONS: ParseOptions = { acsZeroAdc: 2600, acsVPerA: 0.04, profile: 'json' };
 
 const num = z.number().finite();
 const telemetrySchema = z.object({
@@ -17,13 +20,13 @@ const telemetrySchema = z.object({
   acc_x: num,
   acc_y: num,
   acc_z: num,
-  mic: num,
   amps: num,
   rpm: num,
-  temp: num,
-  // recordings drop lock/rsn, so they must be optional for replay
-  lock: z.union([z.literal(0), z.literal(1)]).default(0),
-  rsn: z.number().int().min(0).max(255).default(0),
+  // optional channels: a missing one is null (not 0)
+  mic: num.nullish().transform((v) => v ?? null),
+  temp: num.nullish().transform((v) => v ?? null),
+  lock: z.union([z.literal(0), z.literal(1)]).nullish().transform((v) => v ?? null),
+  rsn: z.number().int().min(0).max(255).nullish().transform((v) => v ?? null),
   hall: num.optional(),
   ir: num.optional(),
   amps_adc: num.optional(),
@@ -48,12 +51,44 @@ function normalize(o: Record<string, unknown>, opts: ParseOptions): void {
   }
 }
 
+const NUMBER_RE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+/** aug4a: time_ms,acc_x,acc_y,acc_z,hall,amps,rpm with acc in g, no header */
+function parseAug4aCsv(line: string): ParsedLine {
+  const f = line.split(',');
+  if (f.length !== 7) return { kind: 'bad', reason: `csv_fields:${f.length}` };
+  const v: number[] = [];
+  for (const x of f) {
+    const t = x.trim();
+    if (!NUMBER_RE.test(t)) return { kind: 'bad', reason: 'csv_not_numeric' };
+    v.push(Number(t));
+  }
+  if (!v.every(Number.isFinite)) return { kind: 'bad', reason: 'csv_not_finite' };
+  const [time_ms, ax, ay, az, hall, amps, rpm] = v;
+  const sample: Sample = {
+    time_ms,
+    acc_x: ax * G_TO_MS2,
+    acc_y: ay * G_TO_MS2,
+    acc_z: az * G_TO_MS2,
+    mic: null,
+    amps,
+    rpm,
+    temp: null,
+    lock: null,
+    rsn: null,
+    hall,
+  };
+  return { kind: 'telemetry', sample };
+}
+
 /** Parse one raw line from the ESP32. Never throws. */
 export function parseLine(raw: string, opts: ParseOptions = DEFAULT_PARSE_OPTIONS): ParsedLine {
   const line = raw.trim();
   if (line.length === 0) return { kind: 'bad', reason: 'empty' };
   if (line.length > MAX_LINE) return { kind: 'bad', reason: 'too_long' };
-  if (line[0] !== '{') return { kind: 'bad', reason: 'not_json_object' };
+  if (line[0] !== '{') {
+    return opts.profile === 'aug4a' ? parseAug4aCsv(line) : { kind: 'bad', reason: 'not_json_object' };
+  }
 
   let obj: unknown;
   try {

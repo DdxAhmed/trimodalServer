@@ -52,7 +52,7 @@ describe('Pipeline', () => {
     for (let i = 0; i < 200; i++) p.handleLine(line(i * 5, { amps: 2 + (i % 2) }));
     const agg = p.tickAggregate(5_000_000)!;
     expect(agg.n).toBe(200);
-    expect(agg.channels.amps.mean).toBeCloseTo(2.5);
+    expect(agg.channels.amps!.mean).toBeCloseTo(2.5);
     const h = repo.history(0, 9e12, ['amps', 'vib']);
     expect(h.rows).toHaveLength(1);
     expect((h.rows[0] as any).amps.max).toBe(3);
@@ -74,7 +74,7 @@ describe('Pipeline', () => {
 });
 
 describe('Pipeline with old firmware', () => {
-  it('recording rows are normalized: amps/temp/hall, no lock/rsn/ir/amps_adc', async () => {
+  it('recording rows are normalized CSV: amps/temp/hall, no lock/rsn/ir/amps_adc', async () => {
     const fs = await import('node:fs');
     const os = await import('node:os');
     const path = await import('node:path');
@@ -87,10 +87,13 @@ describe('Pipeline with old firmware', () => {
     const r = rec.start('normal');
     p.handleLine('{"time_ms":81863,"acc_x":1.113,"acc_y":-0.113,"acc_z":10.937,"mic":679,"hall":1506,"amps_adc":2494,"rpm":0.0,"ir":1,"temperature":19.5,"lock":0,"rsn":0}');
     rec.stop();
-    const row = JSON.parse(fs.readFileSync(path.join(dir, r.file_path), 'utf8').trim());
-    expect(Object.keys(row).sort()).toEqual(['acc_x', 'acc_y', 'acc_z', 'amps', 'hall', 'mic', 'rpm', 'temp', 'time_ms']);
-    expect(row.temp).toBe(19.5);
-    expect(row.hall).toBe(1506);
+    expect(r.file_path.endsWith('.csv')).toBe(true);
+    const [head, row] = fs.readFileSync(path.join(dir, r.file_path), 'utf8').trim().split('\n');
+    expect(head).toBe('time_ms,acc_x,acc_y,acc_z,hall,amps,rpm,mic,temp');
+    const f = row.split(',');
+    expect(f[0]).toBe('81863');
+    expect(f[4]).toBe('1506');
+    expect(f[8]).toBe('19.5');
     fs.rmSync(dir, { recursive: true, force: true });
   });
 });

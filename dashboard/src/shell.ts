@@ -49,6 +49,7 @@ export function buildShell(root: HTMLElement): { page: HTMLElement; setActive: (
           </button>
         </div>
       </div>
+      <div id="noCmds" class="hidden border-t border-warn bg-warn/10 px-4 py-2 text-sm text-warn" role="note"><strong>Stopping the motor from the Jetson is not available with this firmware</strong> (profile <span class="num" id="profName"></span>). It accepts no stop, reset or heartbeat command; the relay protection runs inside the ESP32.</div>
       <div id="reconnect" class="hidden border-t border-warn bg-warn/15 px-4 py-2 text-center text-sm font-medium text-warn" role="alert">Reconnecting to the backend… live data is paused.</div>
     </header>
     <main id="page" class="mx-auto max-w-[1500px] p-3 pb-24 md:p-6 md:pb-8" tabindex="-1"></main>
@@ -83,16 +84,21 @@ function wireControls(root: HTMLElement): void {
   const faultMenu = $(root, '#faultMenu');
   const topState = $(root, '#topState');
   const reconnect = $(root, '#reconnect');
+  const noCmds = $(root, '#noCmds');
   let lastKey = '';
 
   const refresh = () => {
     const ms = motorState();
-    const key = `${ms.kind}|${ms.title}|${store.status?.source.kind}|${store.conn}`;
+    const noCmd = store.profile?.commands_supported === false;
+    const key = `${ms.kind}|${ms.title}|${store.status?.source.kind}|${store.conn}|${noCmd}`;
     if (key === lastKey) return;
     lastKey = key;
     topState.className = `badge ${ms.border} ${ms.bg} ${ms.text}`;
     topState.textContent = ms.title;
-    resetBtn.classList.toggle('hidden', ms.kind !== 'tripped');
+    resetBtn.classList.toggle('hidden', ms.kind !== 'tripped' || noCmd);
+    estop.classList.toggle('hidden', noCmd);
+    noCmds.classList.toggle('hidden', !noCmd);
+    if (noCmd) $(root, '#profName').textContent = store.profile!.name;
     faultWrap.classList.toggle('hidden', store.status?.source.kind !== 'synthetic');
     reconnect.classList.toggle('hidden', store.conn !== 'reconnecting');
     const ver = root.querySelector('#ver');

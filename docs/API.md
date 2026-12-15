@@ -26,11 +26,19 @@ CORS allows the origins in `CORS_ORIGINS` (default: localhost dev ports).
 Current firmware sends `amps` and `temp`. Older firmware (460800 baud) sends `temperature`, `amps_adc`, `hall` and `ir`; the backend normalizes it: `temperature` becomes `temp` (only if `temp` is absent), and if `amps` is missing it is derived as
 `amps = (amps_adc - ACS_ZERO_ADC) * 3.3 / 4095 / ACS_V_PER_A` (env `ACS_ZERO_ADC`, default 2600; `ACS_V_PER_A`, default 0.040). Both formats can be mixed. The TCP fan-out still forwards the raw line unchanged.
 
+## Firmware profiles
+
+`FIRMWARE_PROFILE=json` (default) is the format described everywhere below. `aug4a` is a CSV firmware at 230400 baud, ~500 Hz, acceleration in g (converted to m/s² by the backend), started by an `S` the backend sends, accepting no commands, with no `mic`, `temp`, `lock` or `rsn`. In that profile:
+- `mic`, `temp`, `lock`, `rsn` are `null` in every message and row (live samples, WS `telemetry`/`agg`, `/api/history` rows, `/api/status` `motor`). A channel's stats object is `null` when the channel was never sent. `lock: null` means "relay state unknown": no `trip`/`reset` events are created.
+- `POST /api/command` always returns `409 { "ok": false, "error": "not_supported_by_firmware" }` and nothing is sent. `SEND_HEARTBEAT` is ignored.
+- `POST /api/sim/fault` with `overheat` returns `409 not_supported_by_firmware` (no temperature channel).
+- `GET /api/status` has `profile` and `quality.expected_rate_hz` (see below).
+
 ## Concepts
 
 | Field | Meaning |
 |---|---|
-| `lock` | 1 = relay latched, motor cut |
+| `lock` | 1 = relay latched, motor cut. `null` = the firmware does not report it |
 | `rsn` | trip reason: 0 none, 1 overcurrent, 2 cross-domain vote, 3 stop from Jetson, 4 heartbeat lost |
 | `vib` | per-sample `\|acc\| - 9.81` in m/s² (signed) |
 | `hall`, `ir`, `amps_adc` | optional, only present with older firmware. `hall`/`ir` are passed through (live samples, recordings for `hall`) and never used for trips; `amps_adc` is the raw ADC value `amps` was derived from |
@@ -53,12 +61,13 @@ Source, serial link, data quality, motor state, recording, client counts. Same o
 ```json
 {
   "time": 1797339540594, "uptime_s": 2, "version": "0.1.0",
+  "profile": { "name": "json", "expected_rate_hz": null, "commands_supported": true, "relay_reported": true, "missing_channels": [], "acc_unit": "m/s^2" },
   "source": { "kind": "serial", "connected": true, "accepts_commands": true, "port": "COM5", "baud": 921600, "reconnect_attempts": 1, "last_error": null },
   "serial": { "port": "COM5", "baud": 921600, "connected": true, "last_error": null, "reconnect_attempts": 1 },
   "quality": {
     "connected": true, "receiving": true,
     "last_line_at": 1797339540592, "last_sample_at": 1797339540592,
-    "sample_rate_hz": 200, "effective_rate_hz": 199.4, "expected_period_ms": 5,
+    "expected_rate_hz": null, "sample_rate_hz": 200, "effective_rate_hz": 199.4, "expected_period_ms": 5,
     "lines_total": 88, "samples_total": 87, "bad_lines": 0,
     "gaps": 1, "samples_dropped": 3, "device_resets": 0,
     "last_gap": { "at": 1797339530000, "dt_ms": 20, "missed": 3 }
@@ -71,6 +80,7 @@ Source, serial link, data quality, motor state, recording, client counts. Same o
 - `serial` is `null` unless `SOURCE=serial`. `source` carries kind-specific extras (`file`, `loops` for replay; `fault` for synthetic).
 - `sample_rate_hz` is the real device rate from the median `time_ms` delta. `effective_rate_hz` is samples actually received per second of device time; it falls below `sample_rate_hz` when samples are lost.
 - A **gap** is a `time_ms` jump of more than 2x the expected period. `time_ms` going backwards counts as a device reset, not a gap.
+- `profile`: the firmware profile. For `aug4a`: `{ "name": "aug4a", "expected_rate_hz": 500, "commands_supported": false, "relay_reported": false, "missing_channels": ["mic","temp","lock","rsn"], "acc_unit": "g" }`. `quality.expected_rate_hz` is the profile's nominal rate (`null` for `json`).
 - `receiving` is false when no line arrived for 2 s. Show "no data" from this, not from `connected`.
 
 ### `GET /api/serial/ports`
@@ -167,19 +177,19 @@ Newest first, default last hour, `limit` ≤ 5000 (default 500).
 ### Recordings (training data)
 **`POST /api/recordings/start`** `{ "label": "normal" }` → `201`
 ```json
-{ "id": 1, "label": "normal", "started_at": 1797339554175, "file_path": "normal/run_20261215T125914Z.jsonl", "samples": 0 }
+{ "id": 1, "label": "normal", "started_at": 1797339554175, "file_path": "normal/run_20261215T125914Z.csv", "samples": 0 }
 ```
 `label`: letters, digits, `_`, `-` (max 64). One recording at a time (`409` otherwise).
-File lines contain the normalized sample: `time_ms, acc_x, acc_y, acc_z, mic, amps, rpm, temp`, plus `hall` if the firmware sends it. No `bb`/status lines, no `lock`/`rsn`/`ir`/`amps_adc`, and never the raw device line.
+Files are CSV with a header row: `time_ms,acc_x,acc_y,acc_z,hall,amps,rpm` (aug4a), and for the json profile `time_ms,acc_x,acc_y,acc_z,[hall,]amps,rpm,[mic,temp]`, normalized. Acceleration is written in the firmware's own unit (g for aug4a, m/s² for json). No `bb`/status lines, no `lock`/`rsn`/`ir`/`amps_adc`, never the raw device line.
 
-**`POST /api/recordings/stop`** → `{ "id": 1, "label": "normal", "samples": 574, "stopped_at": ..., ... }` (`409` if none active).
+**`POST /api/recordings/stop`****`POST /api/recordings/stop`** → `{ "id": 1, "label": "normal", "samples": 574, "stopped_at": ..., ... }` (`409` if none active).
 
 **`GET /api/recordings`**
 ```json
-{ "active": null, "recordings": [ { "id": 1, "label": "normal", "started_at": 1797339554175, "stopped_at": 1797339557045, "file_path": "normal/run_20261215T125914Z.jsonl", "samples": 574, "size_bytes": 62848, "active": false } ] }
+{ "active": null, "recordings": [ { "id": 1, "label": "normal", "started_at": 1797339554175, "stopped_at": 1797339557045, "file_path": "normal/run_20261215T125914Z.csv", "samples": 574, "size_bytes": 62848, "active": false } ] }
 ```
 
-**`GET /api/recordings/export.zip[?label=normal]`** → `application/zip`, one folder per label (`normal/run_*.jsonl`, `imbalance/run_*.jsonl`). `404 no_recordings` if empty.
+**`GET /api/recordings/export.zip[?label=normal]`** → `application/zip`, one folder per label (`normal/run_*.csv`, `imbalance/run_*.csv`); only `.csv` files are exported. `404 no_recordings` if empty.
 
 ### Simulator (`SOURCE=synthetic` only)
 **`POST /api/sim/fault`** `{ "type": "vibration" | "overcurrent" | "overheat" }` → `{ "ok": true, "type": "vibration", "duration_ms": 5000 }`
@@ -219,5 +229,5 @@ Samples since the previous push, at most 10 (evenly thinned if more arrived).
 
 ## TCP fan-out (for the AI engine)
 
-`127.0.0.1:7000` (`TCP_FANOUT_PORT`). Newline-delimited. **Every raw line** from the device (telemetry, `bb`, status, even bad lines) is forwarded unchanged.
+`127.0.0.1:7000` (`TCP_FANOUT_PORT`). Newline-delimited. With `aug4a`, the first line each client receives is the CSV header `time_ms,acc_x,acc_y,acc_z,hall,amps,rpm`, and nothing a client sends is forwarded to the ESP32. **Every raw line** from the device (telemetry, `bb`, status, even bad lines) is forwarded unchanged.
 Send `S\n` (stop) or `H\n` (heartbeat) back and they are forwarded to the ESP32. `R` is rejected and logged. Anything else is ignored. A client that stops reading is dropped after 1 MiB of backlog.
