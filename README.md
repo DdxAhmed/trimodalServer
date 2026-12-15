@@ -90,6 +90,8 @@ Needs Docker Compose 2.24+ (the override uses `!reset` to drop the device list).
 | `TCP_FANOUT_HOST` / `TCP_FANOUT_PORT` | `127.0.0.1` / `7000` | |
 | `DB_PATH` | `./data/trimodal.db` | |
 | `RECORDINGS_DIR` | `./data/recordings` | |
+| `ACS_ZERO_ADC` | `2600` | old firmware: ADC counts at 0 A |
+| `ACS_V_PER_A` | `0.040` | old firmware: sensor volts per ampere |
 | `API_KEY` | – | required as `X-API-Key` on every POST; empty = auth off (warning logged) |
 | `LOG_LEVEL` | `info` | `debug` shows every bad line |
 
@@ -104,6 +106,8 @@ Needs Docker Compose 2.24+ (the override uses `!reset` to drop the device list).
 
 ## Notes and assumptions
 
+- **Older firmware** (e.g. 460800 baud, ~100 lines/s) is accepted next to the current format: `temperature` is read as `temp`, and when `amps` is missing it is computed from `amps_adc` with `ACS_ZERO_ADC` / `ACS_V_PER_A`. Set `BAUD=460800` for it. With the default calibration, an idle motor reading `amps_adc` ≈ 2494 gives about -2.1 A: measure the real zero with the motor off and set `ACS_ZERO_ADC`. `hall` and `ir` are passed through but never used for trip logic.
+- **Recordings** hold the normalized sample: `time_ms, acc_x, acc_y, acc_z, mic, amps, rpm, temp` plus `hall` when the firmware sends it. No `lock`, `rsn`, `ir`, `amps_adc`, and never the raw line.
 - **Commands** are written to the serial port as the bare character (`H`, `S`, `R`) with no newline. If the firmware waits for a newline, change `write()` in `src/serial/serialSource.ts`.
 - On open the backend sets DTR/RTS low to avoid resetting boards with an auto-reset circuit. Some boards reset anyway when the port opens; a `boot` status event is logged then.
 - **Safety:** CORS is restricted by default because `POST /api/command` can reset the motor latch. Set `API_KEY` so every `POST` needs the `X-API-Key` header. `GET` endpoints and the WebSocket are read-only and open, so keep the device on a trusted network.

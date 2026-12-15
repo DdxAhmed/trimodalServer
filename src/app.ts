@@ -29,7 +29,7 @@ export interface AppContext {
 export async function createContext(cfg: Config, log: Logger): Promise<AppContext> {
   const db = openDb(cfg.dbPath);
   const repo = new Repo(db);
-  const pipeline = new Pipeline(repo, log.child({ mod: 'pipeline' }));
+  const pipeline = new Pipeline(repo, log.child({ mod: 'pipeline' }), { acsZeroAdc: cfg.acsZeroAdc, acsVPerA: cfg.acsVPerA });
   const source = createSource(cfg, log);
   const commands = new CommandService(source, pipeline, log.child({ mod: 'cmd' }));
   const recorder = new RecordingManager(cfg.recordingsDir, repo, pipeline, log.child({ mod: 'rec' }));

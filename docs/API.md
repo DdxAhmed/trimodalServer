@@ -19,6 +19,11 @@ CORS allows the origins in `CORS_ORIGINS` (default: localhost dev ports).
 
 ---
 
+## Input formats
+
+Current firmware sends `amps` and `temp`. Older firmware (460800 baud) sends `temperature`, `amps_adc`, `hall` and `ir`; the backend normalizes it: `temperature` becomes `temp` (only if `temp` is absent), and if `amps` is missing it is derived as
+`amps = (amps_adc - ACS_ZERO_ADC) * 3.3 / 4095 / ACS_V_PER_A` (env `ACS_ZERO_ADC`, default 2600; `ACS_V_PER_A`, default 0.040). Both formats can be mixed. The TCP fan-out still forwards the raw line unchanged.
+
 ## Concepts
 
 | Field | Meaning |
@@ -26,6 +31,7 @@ CORS allows the origins in `CORS_ORIGINS` (default: localhost dev ports).
 | `lock` | 1 = relay latched, motor cut |
 | `rsn` | trip reason: 0 none, 1 overcurrent, 2 cross-domain vote, 3 stop from Jetson, 4 heartbeat lost |
 | `vib` | per-sample `\|acc\| - 9.81` in m/s² (signed) |
+| `hall`, `ir`, `amps_adc` | optional, only present with older firmware. `hall`/`ir` are passed through (live samples, recordings for `hall`) and never used for trips; `amps_adc` is the raw ADC value `amps` was derived from |
 | channels | `acc_x acc_y acc_z mic amps rpm temp` (+ `vib` in aggregates/history) |
 
 Event `type`: `trip | reset | status | serial | prediction_alert | command`.
@@ -162,7 +168,7 @@ Newest first, default last hour, `limit` ≤ 5000 (default 500).
 { "id": 1, "label": "normal", "started_at": 1797339554175, "file_path": "normal/run_20261215T125914Z.jsonl", "samples": 0 }
 ```
 `label`: letters, digits, `_`, `-` (max 64). One recording at a time (`409` otherwise).
-File lines contain only `time_ms, acc_x, acc_y, acc_z, mic, amps, rpm, temp`. No `bb`/status lines, no `lock`/`rsn`.
+File lines contain the normalized sample: `time_ms, acc_x, acc_y, acc_z, mic, amps, rpm, temp`, plus `hall` if the firmware sends it. No `bb`/status lines, no `lock`/`rsn`/`ir`/`amps_adc`, and never the raw device line.
 
 **`POST /api/recordings/stop`** → `{ "id": 1, "label": "normal", "samples": 574, "stopped_at": ..., ... }` (`409` if none active).
 

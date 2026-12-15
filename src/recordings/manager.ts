@@ -14,7 +14,7 @@ export interface ActiveRecording {
   samples: number;
 }
 
-/** Writes raw telemetry (no bb/status, no lock/rsn) to <dir>/<label>/run_<ts>.jsonl */
+/** Writes normalized telemetry (no bb/status, no lock/rsn/ir) to <dir>/<label>/run_<ts>.jsonl */
 export class RecordingManager {
   private active: (ActiveRecording & { fd: number; buf: string[]; abs: string }) | null = null;
   private timer: NodeJS.Timeout | null = null;
@@ -73,9 +73,10 @@ export class RecordingManager {
   private onSample(s: StoredSample): void {
     const a = this.active;
     if (!a) return;
-    a.buf.push(
-      JSON.stringify({ time_ms: s.time_ms, acc_x: s.acc_x, acc_y: s.acc_y, acc_z: s.acc_z, mic: s.mic, amps: s.amps, rpm: s.rpm, temp: s.temp }),
-    );
+    // normalized sample, not the raw line; no lock/rsn/ir/amps_adc. hall only if the firmware sends it.
+    const row: Record<string, number> = { time_ms: s.time_ms, acc_x: s.acc_x, acc_y: s.acc_y, acc_z: s.acc_z, mic: s.mic, amps: s.amps, rpm: s.rpm, temp: s.temp };
+    if (s.hall !== undefined) row.hall = s.hall;
+    a.buf.push(JSON.stringify(row));
     a.samples++;
   }
 

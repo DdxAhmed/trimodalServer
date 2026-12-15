@@ -54,3 +54,44 @@ describe('parseLine', () => {
     expect(parseLine(line).kind).toBe('bad');
   });
 });
+
+describe('older firmware format', () => {
+  const old = '{"time_ms":81863,"acc_x":1.113,"acc_y":-0.113,"acc_z":10.937,"mic":679,"hall":1506,"amps_adc":2494,"rpm":0.0,"ir":1,"temperature":19.5,"lock":0,"rsn":0}';
+
+  it('maps temperature -> temp and derives amps from amps_adc', () => {
+    const p = parseLine(old);
+    expect(p.kind).toBe('telemetry');
+    if (p.kind !== 'telemetry') return;
+    expect(p.sample.temp).toBe(19.5);
+    expect(p.sample.amps).toBeCloseTo(((2494 - 2600) * 3.3) / 4095 / 0.04, 3);
+    expect(p.sample).toMatchObject({ amps_adc: 2494, hall: 1506, ir: 1, lock: 0, rsn: 0, mic: 679 });
+    expect('temperature' in p.sample).toBe(false);
+  });
+
+  it('uses the calibration passed in', () => {
+    const p = parseLine(old.replace('2494', '2700'), { acsZeroAdc: 2500, acsVPerA: 0.1 });
+    expect(p.kind === 'telemetry' && p.sample.amps).toBeCloseTo((200 * 3.3) / 4095 / 0.1, 3);
+  });
+
+  it('never overrides temp or amps that are already present', () => {
+    const p = parseLine(old.replace('"temperature":19.5', '"temperature":19.5,"temp":25,"amps":3.2'));
+    expect(p.kind === 'telemetry' && [p.sample.temp, p.sample.amps]).toEqual([25, 3.2]);
+  });
+
+  it('rejects the old format when neither amps nor amps_adc exist', () => {
+    expect(parseLine(old.replace('"amps_adc":2494,', '')).kind).toBe('bad');
+  });
+
+  it('flags a non-numeric hall/ir as bad', () => {
+    expect(parseLine(old.replace('"ir":1', '"ir":"x"')).kind).toBe('bad');
+  });
+
+  it('keeps old-format blackbox lines working', () => {
+    expect(parseLine(old.replace('}', ',"bb":1}')).kind).toBe('blackbox');
+  });
+
+  it('leaves the current format unchanged (no hall/ir/amps_adc keys)', () => {
+    const p = parseLine('{"time_ms":1,"acc_x":0,"acc_y":0,"acc_z":9.8,"mic":1,"amps":2.31,"rpm":1,"temp":31.2,"lock":0,"rsn":0}');
+    expect(p.kind === 'telemetry' && Object.keys(p.sample).sort()).toEqual(['acc_x', 'acc_y', 'acc_z', 'amps', 'lock', 'mic', 'rpm', 'rsn', 'temp', 'time_ms']);
+  });
+});

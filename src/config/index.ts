@@ -25,6 +25,8 @@ const schema = z
     TCP_FANOUT_PORT: z.coerce.number().int().min(0).max(65535).default(7000),
     DB_PATH: z.string().default('./data/trimodal.db'),
     RECORDINGS_DIR: z.string().default('./data/recordings'),
+    ACS_ZERO_ADC: z.coerce.number().finite().default(2600),
+    ACS_V_PER_A: z.coerce.number().positive().default(0.04),
     API_KEY: z.string().optional(),
     LOG_LEVEL: z.string().default('info'),
   })
@@ -47,6 +49,8 @@ export interface Config {
   tcpPort: number;
   dbPath: string;
   recordingsDir: string;
+  acsZeroAdc: number;
+  acsVPerA: number;
   apiKey?: string;
   logLevel: string;
   rootDir: string;
@@ -91,6 +95,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     tcpPort: v.TCP_FANOUT_PORT,
     dbPath: v.DB_PATH === ':memory:' ? v.DB_PATH : path.resolve(v.DB_PATH),
     recordingsDir: path.resolve(v.RECORDINGS_DIR),
+    acsZeroAdc: v.ACS_ZERO_ADC,
+    acsVPerA: v.ACS_V_PER_A,
     apiKey: v.API_KEY?.trim() || undefined,
     logLevel: v.LOG_LEVEL,
     rootDir,

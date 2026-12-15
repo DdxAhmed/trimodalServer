@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { Logger } from 'pino';
 import type { Repo } from '../db/repo';
-import { parseLine } from '../parser';
+import { DEFAULT_PARSE_OPTIONS, parseLine, type ParseOptions } from '../parser';
 import type { EventRow, EventType, PredictionRow, PredictionState, Sample, Severity, StoredSample } from '../types';
 import { computeAggregate, GRAVITY, type Aggregate } from './aggregate';
 import { DataQuality } from './quality';
@@ -30,6 +30,7 @@ export class Pipeline extends EventEmitter {
   constructor(
     private readonly repo: Repo,
     private readonly log: Logger,
+    private readonly parseOpts: ParseOptions = DEFAULT_PARSE_OPTIONS,
   ) {
     super();
     this.latestPred = repo.latestPrediction();
@@ -62,7 +63,7 @@ export class Pipeline extends EventEmitter {
   handleLine(raw: string, rx = Date.now()): void {
     if (raw.trim().length === 0) return;
     this.quality.onLine(rx);
-    const p = parseLine(raw);
+    const p = parseLine(raw, this.parseOpts);
     switch (p.kind) {
       case 'telemetry':
         this.onTelemetry(p.sample, rx);

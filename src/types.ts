@@ -9,6 +9,11 @@ export interface Sample {
   temp: number;
   lock: 0 | 1;
   rsn: number;
+  /** older firmware only; informational, never used in trip logic */
+  hall?: number;
+  ir?: number;
+  /** raw ADC reading when `amps` was derived from it */
+  amps_adc?: number;
 }
 
 /** A sample as kept in memory: receive time, monotonic sequence, derived vibration. */

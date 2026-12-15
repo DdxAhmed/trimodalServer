@@ -27,6 +27,9 @@ export function wireSample(s: StoredSample) {
     temp: s.temp,
     lock: s.lock,
     rsn: s.rsn,
+    ...(s.hall !== undefined && { hall: s.hall }),
+    ...(s.ir !== undefined && { ir: s.ir }),
+    ...(s.amps_adc !== undefined && { amps_adc: s.amps_adc }),
   };
 }
 

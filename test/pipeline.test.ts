@@ -72,3 +72,25 @@ describe('Pipeline', () => {
     expect(repo.listPredictions({ from: 0, to: 9e12, limit: 10 })).toHaveLength(5);
   });
 });
+
+describe('Pipeline with old firmware', () => {
+  it('recording rows are normalized: amps/temp/hall, no lock/rsn/ir/amps_adc', async () => {
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { RecordingManager } = await import('../src/recordings/manager');
+    const repo = new Repo(openDb(':memory:'));
+    const log = pino({ level: 'silent' });
+    const p = new Pipeline(repo, log);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rec-'));
+    const rec = new RecordingManager(dir, repo, p, log);
+    const r = rec.start('normal');
+    p.handleLine('{"time_ms":81863,"acc_x":1.113,"acc_y":-0.113,"acc_z":10.937,"mic":679,"hall":1506,"amps_adc":2494,"rpm":0.0,"ir":1,"temperature":19.5,"lock":0,"rsn":0}');
+    rec.stop();
+    const row = JSON.parse(fs.readFileSync(path.join(dir, r.file_path), 'utf8').trim());
+    expect(Object.keys(row).sort()).toEqual(['acc_x', 'acc_y', 'acc_z', 'amps', 'hall', 'mic', 'rpm', 'temp', 'time_ms']);
+    expect(row.temp).toBe(19.5);
+    expect(row.hall).toBe(1506);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
