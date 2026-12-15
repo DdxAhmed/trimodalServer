@@ -1,0 +1,97 @@
+import 'dotenv/config';
+import fs from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+
+const bool = (def: boolean) =>
+  z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v === '' ? def : ['1', 'true', 'yes', 'on'].includes(v.toLowerCase())));
+
+const schema = z
+  .object({
+    SOURCE: z.enum(['serial', 'replay', 'synthetic']).default('synthetic'),
+    SERIAL_PORT: z.string().optional(),
+    BAUD: z.coerce.number().int().positive().default(921600),
+    SEND_HEARTBEAT: bool(true),
+    REPLAY_FILE: z.string().optional(),
+    HTTP_HOST: z.string().default('0.0.0.0'),
+    HTTP_PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+    CORS_ORIGINS: z
+      .string()
+      .default('http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://localhost:3000,http://127.0.0.1:3000'),
+    TCP_FANOUT_HOST: z.string().default('127.0.0.1'),
+    TCP_FANOUT_PORT: z.coerce.number().int().min(0).max(65535).default(7000),
+    DB_PATH: z.string().default('./data/trimodal.db'),
+    RECORDINGS_DIR: z.string().default('./data/recordings'),
+    LOG_LEVEL: z.string().default('info'),
+  })
+  .superRefine((v, ctx) => {
+    if (v.SOURCE === 'replay' && !v.REPLAY_FILE) {
+      ctx.addIssue({ code: 'custom', path: ['REPLAY_FILE'], message: 'required when SOURCE=replay' });
+    }
+  });
+
+export interface Config {
+  source: 'serial' | 'replay' | 'synthetic';
+  serialPort?: string;
+  baud: number;
+  sendHeartbeat: boolean;
+  replayFile?: string;
+  httpHost: string;
+  httpPort: number;
+  corsOrigins: string[] | true;
+  tcpHost: string;
+  tcpPort: number;
+  dbPath: string;
+  recordingsDir: string;
+  logLevel: string;
+  rootDir: string;
+  publicDir: string;
+  version: string;
+}
+
+function findRoot(start: string): string {
+  let dir = start;
+  for (let i = 0; i < 6; i++) {
+    if (fs.existsSync(path.join(dir, 'package.json'))) return dir;
+    dir = path.dirname(dir);
+  }
+  return process.cwd();
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const parsed = schema.safeParse(env);
+  if (!parsed.success) {
+    const msg = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
+    throw new Error(`Invalid configuration: ${msg}`);
+  }
+  const v = parsed.data;
+  const rootDir = findRoot(__dirname);
+  let version = '0.0.0';
+  try {
+    version = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8')).version;
+  } catch {
+    /* ignore */
+  }
+  const origins = v.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean);
+  return {
+    source: v.SOURCE,
+    serialPort: v.SERIAL_PORT?.trim() || undefined,
+    baud: v.BAUD,
+    sendHeartbeat: v.SEND_HEARTBEAT,
+    replayFile: v.REPLAY_FILE ? path.resolve(v.REPLAY_FILE) : undefined,
+    httpHost: v.HTTP_HOST,
+    httpPort: v.HTTP_PORT,
+    corsOrigins: origins.includes('*') ? true : origins,
+    tcpHost: v.TCP_FANOUT_HOST,
+    tcpPort: v.TCP_FANOUT_PORT,
+    dbPath: v.DB_PATH === ':memory:' ? v.DB_PATH : path.resolve(v.DB_PATH),
+    recordingsDir: path.resolve(v.RECORDINGS_DIR),
+    logLevel: v.LOG_LEVEL,
+    rootDir,
+    publicDir: path.join(rootDir, 'public'),
+    version,
+  };
+}

@@ -1,0 +1,25 @@
+services:
+  trimodal:
+    build: .
+    image: trimodal-backend:latest
+    container_name: trimodal-backend
+    restart: unless-stopped
+    env_file:
+      - path: .env            # copy .env.example to .env (optional)
+        required: false
+    environment:
+      # inside the container the serial device is always /dev/ttyUSB0 (see "devices")
+      SERIAL_PORT: /dev/ttyUSB0
+      DB_PATH: /app/data/trimodal.db
+      RECORDINGS_DIR: /app/data/recordings
+      TCP_FANOUT_HOST: 0.0.0.0
+    devices:
+      - "/dev/ttyUSB0:/dev/ttyUSB0"
+    group_add:
+      - dialout               # lets the non-root "node" user open the tty
+    ports:
+      - "3000:3000"
+      # the fan-out streams raw sensor data and accepts 'S': publish it on the host loopback only
+      - "127.0.0.1:7000:7000"
+    volumes:
+      - ./data:/app/data      # run `mkdir -p data && sudo chown 1000:1000 data` once
