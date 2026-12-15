@@ -8,7 +8,7 @@ export interface Settings {
 }
 
 const KEY = 'trimodal_settings_v1';
-const DEFAULTS: Settings = { apiKey: '', chartTheme: 'default', warnLevel: 0.5, stopLevel: 0.8 };
+const DEFAULTS: Settings = { apiKey: '', chartTheme: 'default', warnLevel: 0.5, stopLevel: 0.9 };
 
 function load(): Settings {
   try {
