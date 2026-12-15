@@ -5,7 +5,9 @@
 FROM node:24-bookworm-slim AS dashboard
 WORKDIR /dash
 COPY dashboard/package.json dashboard/package-lock.json ./
-RUN npm ci
+# --include=optional: vite/rolldown, lightningcss and tailwind ship their native binary as an optional
+# per-platform package (linux-arm64-gnu on the Jetson). The vite --version check fails the build early if one is missing.
+RUN npm ci --include=optional && npx --no-install vite --version
 COPY dashboard/ ./
 RUN npm run build
 
@@ -15,7 +17,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 make g++ \
  && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --include=optional
 COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
