@@ -20,7 +20,27 @@ copy .env.example .env      # SOURCE=synthetic is the default
 npm run dev
 ```
 
-Open <http://localhost:3000/>. It is a test page, not the dashboard. Pick a fault and press **Simulate fault**. An `overcurrent` fault trips the simulated motor and produces a blackbox.
+Build the dashboard once (see [Dashboard](#dashboard)), then open <http://localhost:3000/>. The old API test page is at <http://localhost:3000/test>. In the dashboard use **Simulate fault** in the top bar: an `overcurrent` fault trips the simulated motor, shows TRIPPED, and produces a blackbox under Events & trips.
+
+## Dashboard
+
+`dashboard/` is a Vite + vanilla TypeScript + Tailwind + Chart.js app (no React, no CDN: JS, CSS and fonts are bundled, so it works offline on the Jetson). Pages: Overview, Live, History, Events & trips (click a trip for its blackbox), Data collection, Settings. The top bar has Emergency stop, Reset latch (only while tripped) and, in synthetic mode, Simulate fault. It works on a phone (bottom navigation).
+
+**How it is served:** `npm run build:dashboard` builds it into `dashboard/dist`; the backend serves that folder at `/` (same origin as `/api` and `/ws`, so no CORS) and the old API test page at `/test`. If `dashboard/dist` does not exist the backend logs a warning and serves the test page at `/`. Docker builds the dashboard in its own stage, so `docker compose up --build` needs no extra step.
+
+```powershell
+npm run build:dashboard     # once, and after dashboard changes
+npm run dev                 # backend on :3000, serves the dashboard at /
+```
+
+**Dashboard development** (hot reload; proxies `/api` and `/ws` to the backend on :3000, override with `BACKEND_URL`):
+
+```powershell
+npm run dev                 # terminal 1: backend, e.g. SOURCE=synthetic
+npm run dev:dashboard       # terminal 2: http://localhost:5173
+```
+
+**API key:** enter it once in Settings (saved in localStorage) and it is sent as `X-API-Key` on every POST. A 401 opens Settings with an explanation; "Test connection" checks the key without changing anything. The warning/stop levels of the risk gauge and the chart theme are also stored in the browser until the backend provides them.
 
 ## Windows with the real ESP32
 

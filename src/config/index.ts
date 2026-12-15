@@ -55,6 +55,7 @@ export interface Config {
   logLevel: string;
   rootDir: string;
   publicDir: string;
+  dashboardDir: string;
   version: string;
 }
 
@@ -101,6 +102,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     logLevel: v.LOG_LEVEL,
     rootDir,
     publicDir: path.join(rootDir, 'public'),
+    dashboardDir: path.resolve(env.DASHBOARD_DIR || path.join(rootDir, 'dashboard', 'dist')),
     version,
   };
 }

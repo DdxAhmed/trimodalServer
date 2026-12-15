@@ -2,6 +2,13 @@
 # Multi-stage, linux/amd64 and linux/arm64 (Jetson). better-sqlite3 and serialport ship
 # prebuilt binaries for node 24 on glibc; the build tools below are only a fallback.
 
+FROM node:24-bookworm-slim AS dashboard
+WORKDIR /dash
+COPY dashboard/package.json dashboard/package-lock.json ./
+RUN npm ci
+COPY dashboard/ ./
+RUN npm run build
+
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
 RUN apt-get update \
@@ -25,6 +32,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY public ./public
+COPY --from=dashboard /dash/dist ./dashboard/dist
 RUN mkdir -p /app/data && chown -R node:node /app/data
 USER node
 EXPOSE 3000 7000

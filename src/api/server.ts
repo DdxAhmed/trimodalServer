@@ -2,6 +2,8 @@ import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify';
 import { timingSafeEqual } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { ZodError } from 'zod';
 import type { AppContext } from '../app';
 import { WsHub } from '../ws/hub';
@@ -40,7 +42,13 @@ export async function buildServer(ctx: AppContext): Promise<FastifyInstance> {
   });
 
   await registerRoutes(app, ctx);
-  await app.register(fastifyStatic, { root: ctx.cfg.publicDir, index: 'index.html' });
+  // dashboard (built by `npm run build` in dashboard/) at /, the old API test page at /test
+  const hasDashboard = fs.existsSync(path.join(ctx.cfg.dashboardDir, 'index.html'));
+  if (!hasDashboard) ctx.log.warn({ dir: ctx.cfg.dashboardDir }, 'dashboard is not built (cd dashboard && npm ci && npm run build): serving the API test page at / instead');
+  await app.register(fastifyStatic, { root: hasDashboard ? ctx.cfg.dashboardDir : ctx.cfg.publicDir, index: 'index.html' });
+  app.get('/test', (_req, reply) =>
+    reply.type('text/html; charset=utf-8').send(fs.createReadStream(path.join(ctx.cfg.publicDir, 'index.html'))),
+  );
 
   ctx.hub = new WsHub(ctx);
   ctx.hub.attach(app.server);

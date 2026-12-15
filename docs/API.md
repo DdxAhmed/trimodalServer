@@ -15,6 +15,8 @@ Status codes: `401` bad/missing API key, `400` validation, `404` not found, `409
 
 **Authentication:** if `API_KEY` is set, every `POST` request must send `X-API-Key: <key>`; otherwise it gets `401 { "error": "unauthorized" }`. `GET` endpoints and the WebSocket are open. If `API_KEY` is empty, auth is disabled (the backend logs a warning). The TCP fan-out has no key; it is bound to loopback.
 
+Static pages: the web dashboard is served at `/` and the API test page at `/test`.
+
 CORS allows the origins in `CORS_ORIGINS` (default: localhost dev ports).
 
 ---
